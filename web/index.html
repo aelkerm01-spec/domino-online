@@ -1,0 +1,46 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>دومنة أونلاين</title>
+<style>
+body{margin:0;background:#2b1b14;color:#f6ecd9;font:16px system-ui;padding:12px;max-width:700px;margin:auto}
+button,input,select{font:inherit;border-radius:8px;border:0;padding:9px 12px;margin:3px}
+button{background:#d9a441;color:#2b1b14;cursor:pointer}button:disabled{opacity:.4}
+#table{background:#14594a;border:10px solid #6b3f24;border-radius:28px;min-height:170px;padding:12px;display:flex;flex-wrap:wrap;gap:4px;align-content:center;justify-content:center;direction:ltr}
+.tile{display:inline-flex;background:#fffaf0;color:#1c1c1c;border-radius:7px;font-weight:700;box-shadow:0 3px 0 #b8a988;direction:ltr}
+.tile b{width:25px;padding:8px 0;text-align:center}.tile b+b{border-left:2px solid #555}
+#log,#chat{font-size:13px;max-height:110px;overflow:auto;opacity:.85}
+</style>
+<h2>دومنة أونلاين</h2>
+<div id="join"><input id="name" placeholder="اسمك"><select id="size"><option value="2">1 ضد 1</option><option value="4">2 ضد 2</option></select><button id="create">أنشئ غرفة</button><br><input id="code" placeholder="كود الدعوة"><button id="enter">ادخل الغرفة</button></div>
+<div id="game" hidden><p id="info"></p><div id="seats"></div><div id="table"></div><p id="hand"></p><div id="actions"></div><div id="chat"></div><input id="msg" placeholder="اكتب رسالة"><button id="send">إرسال</button><div id="log"></div></div>
+<p id="err" role="alert"></p>
+<script>
+const $=id=>document.getElementById(id);let ws,S,dead=false;
+const tx=m=>ws&&ws.readyState===1&&ws.send(JSON.stringify(m));
+function connect(first){dead=false;ws=new WebSocket(location.origin.replace('http','ws')+'/ws');
+ ws.onopen=()=>{tx(first);if(document.hidden)tx({type:'app_backgrounded'});else if(first.type==='reconnect')tx({type:'app_resumed'})};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.type==='error'){$('err').textContent=m.text;if(m.fatal){dead=true;$('join').hidden=false;$('game').hidden=true}}
+  else if(m.type==='chat'){add($('chat'),'div',m.name+': '+m.text)}
+  else{S=m;$('err').textContent='';draw()}};
+ ws.onclose=()=>{if(S&&!dead){$('err').textContent='بنعيد الاتصال…';setTimeout(()=>connect({type:'reconnect',code:S.code,token:S.token}),2000)}}}
+function add(p,tag,text,fn){const e=document.createElement(tag);e.textContent=text;if(fn)e.onclick=fn;p.append(e);return e}
+function tile(p,t){const e=add(p,'span','');e.className='tile';add(e,'b',t[0]);add(e,'b',t[1])}
+function draw(){const r=S.round,me=S.players[S.you];$('join').hidden=true;$('game').hidden=false;
+ ['seats','table','hand','actions','log'].forEach(i=>$(i).textContent='');
+ $('info').textContent=`كود الغرفة: ${S.code} | فريق 1: ${S.scores[0]} | فريق 2: ${S.scores[1]}${S.paused?' | متوقفة مؤقتًا':''}`;
+ for(let i=0;i<S.size;i++){const p=S.players[i];
+  if(!p){const b=add($('seats'),'button',`اقعد هنا (فريق ${i%2+1})`,()=>tx({type:'sit',seat:i}));b.disabled=!!r;continue}
+  add($('seats'),'div',`${r&&r.turn===i?'▶ ':''}${p.name} — فريق ${i%2+1} — ${!p.online?'يعيد الاتصال':p.away?'خارج التطبيق':r?p.count+' قطع':p.ready?'جاهز':'غير جاهز'}`)}
+ if(r){r.board.forEach(t=>tile($('table'),t));
+  r.hand.forEach((t,i)=>{const box=add($('hand'),'span','');tile(box,t);
+   r.moves[i].forEach(side=>{const b=add(box,'button',!r.board.length?'العب':side==='left'?'شمال':'يمين',()=>tx({type:'play',tile:t,side}));b.disabled=r.turn!==S.you||S.paused})});
+  if(r.turn===S.you&&!r.moves.some(x=>x.length))add($('actions'),'button',r.boneyard?'اسحب':'باس',()=>tx({type:r.boneyard?'draw':'pass'}))}
+ else{add($('actions'),'button',me.ready?'إلغاء الجاهزية':'أنا جاهز',()=>tx({type:'ready'}));
+  if(S.you===Math.min(...Object.keys(S.players).map(Number)))add($('actions'),'button','ابدأ الجولة',()=>tx({type:'start'}))}
+ S.log.slice().reverse().forEach(l=>add($('log'),'div',new Date(l.t*1000).toLocaleTimeString('ar')+' '+l.text))}
+$('create').onclick=()=>connect({type:'create',name:$('name').value,size:+$('size').value});
+$('enter').onclick=()=>connect({type:'join',name:$('name').value,code:$('code').value.trim()});
+$('send').onclick=()=>{tx({type:'chat',text:$('msg').value});$('msg').value=''};
+document.onvisibilitychange=()=>tx({type:document.hidden?'app_backgrounded':'app_resumed'});
+setInterval(()=>tx({type:'heartbeat'}),3000);
+</script></html>
